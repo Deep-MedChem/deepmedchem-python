@@ -801,3 +801,115 @@ def test_catalog_returns_the_platform_catalog_only() -> None:
         "https://api.example.test/api/v2/catalog"
     ] * 2
 
+
+
+def _search_client(handler, **kw):
+    return Client(
+        api_key="token",
+        api_url="https://example.test",
+        retry_backoff=0,
+        transport=httpx.MockTransport(handler),
+        **kw,
+    )
+
+
+def test_a_search_that_timed_out_is_not_sent_again() -> None:
+    # The service may still be running it: a re-send would run the same search twice.
+    attempts = []
+
+    def handler(request: httpx.Request):
+        attempts.append(request.url.path)
+        raise httpx.ReadTimeout("no answer", request=request)
+
+    with _search_client(handler, max_retries=2) as client:
+        with pytest.raises(DeepMedChemError) as caught:
+            client.search("CCO", database="chembl")
+    assert attempts == ["/api/v2/search"]
+    assert caught.value.code == "client_timeout"
+    assert "not sent again" in str(caught.value)
+
+
+def test_a_search_that_never_reached_the_service_is_sent_again() -> None:
+    attempts = 0
+
+    def handler(request: httpx.Request):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise httpx.ConnectError("refused", request=request)
+        return httpx.Response(200, json={"results": [{"smiles": "CCO", "rank": 1}]})
+
+    with _search_client(handler, max_retries=1) as client:
+        assert client.search("CCO", database="chembl").smiles == ["CCO"]
+    assert attempts == 2
+
+
+@pytest.mark.parametrize(("status", "resent"), [(503, True), (429, True), (504, False)])
+def test_a_search_is_sent_again_only_when_the_service_did_not_admit_it(status, resent) -> None:
+    attempts = 0
+
+    def handler(request: httpx.Request):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(status, json={"error": {"code": "busy", "message": "busy"}})
+        return httpx.Response(200, json={"results": []})
+
+    with _search_client(handler, max_retries=1) as client:
+        if resent:
+            client.search("CCO", database="chembl")
+        else:
+            with pytest.raises(DeepMedChemError):
+                client.search("CCO", database="chembl")
+    assert attempts == (2 if resent else 1)
+
+
+def test_reads_are_still_sent_again_after_a_timeout() -> None:
+    attempts = 0
+
+    def handler(request: httpx.Request):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise httpx.ReadTimeout("slow", request=request)
+        return httpx.Response(200, json={"libraries": []})
+
+    with _search_client(handler, max_retries=1) as client:
+        assert client.catalog() == {"libraries": []}
+    assert attempts == 2
+
+
+def test_the_client_waits_longer_than_the_search_budget() -> None:
+    seen = []
+
+    def handler(request: httpx.Request):
+        seen.append(request.extensions["timeout"]["read"])
+        return httpx.Response(200, json={"results": []})
+
+    with _search_client(handler, timeout=45.0) as client:
+        client.search_substructure("c1ccccc1", database="chembl", timeout_seconds=60)
+        client.search("CCO", database="chembl")
+    assert seen == [75.0, 45.0]
+
+
+def test_async_search_that_timed_out_is_not_sent_again() -> None:
+    attempts = []
+
+    def handler(request: httpx.Request):
+        attempts.append(request.url.path)
+        raise httpx.ReadTimeout("no answer", request=request)
+
+    async def scenario():
+        async with AsyncClient(
+            api_key="token",
+            api_url="https://example.test",
+            retry_backoff=0,
+            max_retries=2,
+            transport=httpx.MockTransport(handler),
+        ) as client:
+            await client.search("CCO", database="chembl")
+
+    with pytest.raises(DeepMedChemError) as caught:
+        asyncio.run(scenario())
+    assert attempts == ["/api/v2/search"]
+    assert caught.value.code == "client_timeout"
