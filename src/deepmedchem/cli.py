@@ -138,6 +138,8 @@ def _print_database_table(catalog: dict[str, Any], *, detailed: bool = False) ->
         catalog.get("libraries") or [],
         key=lambda library: priority.get(str(library.get("database_id") or ""), len(priority)),
     )
+    legacy = [library for library in libraries if library.get("kind") == "legacy_clustered"]
+    libraries = [library for library in libraries if library.get("kind") != "legacy_clustered"]
     contacts = procurement_contacts()
     rows = []
     for library in libraries:
@@ -181,7 +183,15 @@ def _print_database_table(catalog: dict[str, Any], *, detailed: bool = False) ->
         ]
     print(_format_table(headers, rows, align_right=[h == "molecules" for h in headers]))
     print()
-    print(f"{len(rows)} databases. Lead times vary by database; see --detailed.")
+    if legacy:
+        print("Legacy clustered libraries (similarity search only)")
+        print(_format_table(["database_id", "molecules"], [
+            [library["database_id"], _library_count(library)] for library in legacy
+        ]))
+        print()
+    if catalog.get("legacy_catalog_error"):
+        print(f"Legacy catalogue unavailable: {catalog['legacy_catalog_error']}", file=sys.stderr)
+    print(f"{len(rows) + len(legacy)} databases. Lead times vary by database; see --detailed.")
     print("Order or request quotes by email, or run `dmc order results.csv`.")
     if detailed:
         print("Availability and success: provider estimates; releases may differ.")
@@ -318,7 +328,7 @@ def _add_connection_options(parser: argparse.ArgumentParser) -> None:
         "--on-prem", metavar="SITE_URL",
         help="Use an account-free local CHEESE V2 installation",
     )
-    parser.add_argument("--api-url", help=argparse.SUPPRESS)
+    parser.add_argument("--api-url", help="Base URL of the CHEESE site")
     parser.add_argument("--json", action="store_true", help="Print the raw JSON response")
 
 
@@ -753,6 +763,8 @@ def _open_client(args) -> Client:
                 "--guest or --api-url"
             )
         return Client(on_prem=True, api_url=args.on_prem)
+    if args.api_url and not args.profile and not args.guest:
+        return Client(api_url=args.api_url)
     config = load_config()
     profile = _profile(args, config)
     return Client(

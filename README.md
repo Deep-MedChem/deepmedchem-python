@@ -35,7 +35,7 @@ file (mode 0600) next to the SDK config. Use `--no-browser` to force the print-o
 
 ## Use your on-prem CHEESE deployment
 
-Install the `deepmedchem` wheel supplied with your deployment. The `onprem2` pilot wheelhouse includes pinned dependencies for Linux x86-64 and CPython 3.11. To install from extracted release media into an active virtual environment:
+Install the `deepmedchem` wheel supplied with your deployment. The supplied wheelhouse includes pinned dependencies for Linux x86-64 and CPython 3.11. To install from extracted release media into an active virtual environment:
 
 ```bash
 python -m pip install --no-index --find-links ./sdk/wheelhouse --require-hashes -r ./sdk/wheelhouse/requirements.lock
@@ -46,7 +46,7 @@ Give the client your installation’s base URL. Replace the example hostname wit
 ```python
 from deepmedchem import Client
 
-with Client(on_prem=True, api_url="https://cheese.your-pharma-company.com") as cheese:
+with Client(api_url="https://cheese.your-pharma-company.com") as cheese:
     print([library["database_id"] for library in cheese.catalog()["libraries"]])
     hits = cheese.search("O=C(O)CNc1ccc(Br)c(Cl)c1C(=O)O", database="mcule-aa-in-stock", limit=3)
     for hit in hits.hits:
@@ -58,7 +58,7 @@ A site with several libraries marks each hit with a `structure_id` (the same str
 ```python
 from deepmedchem import Client, combine_results
 
-with Client(on_prem=True, api_url="https://cheese.your-pharma-company.com") as cheese:
+with Client(api_url="https://cheese.your-pharma-company.com") as cheese:
     catalog = cheese.catalog()
     results = [cheese.search("O=C(O)CNc1ccc(Br)c(Cl)c1C(=O)O", database=library["database_id"], limit=50)
                for library in catalog["libraries"]]
@@ -77,6 +77,28 @@ python examples/docs/on_prem_search.py
 ```
 
 In this environment `Client()`, `AsyncClient()` and the Python search helpers use the configured site and skip saved cloud credentials. In a portable notebook, use `Client(on_prem=True)` so a missing kernel setting raises an error before sending a query. Open the [on-prem search notebook](examples/notebooks/on_prem_search.ipynb) in the **CHEESE (on-prem)** kernel. The [runnable search example](examples/docs/on_prem_search.py) also accepts `--site` and `--database`. The site serves its API documentation at `/api/v2/docs`.
+
+### Site catalogue and search capabilities
+
+`Client(api_url=site).catalog()["libraries"]` lists the V2 and optional legacy
+libraries installed at that URL. Use each row's `database_id` directly with
+`search`. The client discovers the route even if you search before listing the
+catalogue. Call `catalog()` again after the administrator changes the roster.
+`AsyncClient` and `dmc databases --on-prem SITE` use the same discovery.
+
+Rows with `kind="legacy_clustered"` support single-library, unfiltered
+similarity. Their `capabilities` and `limits` describe the methods and maximum hit
+count. For example, on a site that includes ZINC15 and Enamine amino acids:
+
+```python
+with Client(api_url="https://cheese.your-pharma-company.com") as cheese:
+    hits = cheese.search("CCO", database="ZINC15", method="morgan", limit=3)
+    stock = cheese.search_substructure("c1ccccc1", database="enamine-aa", where="mw<=450", limit=3)
+```
+
+Automatic database selection uses the site's V2 planner. If the optional legacy
+service is unavailable, the catalogue includes `legacy_catalog_error` and the
+available V2 libraries.
 
 ## Hosted search without an account
 

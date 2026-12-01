@@ -32,13 +32,18 @@ def configured_on_prem_url() -> str | None:
     value = os.environ.get("DEEPMEDCHEM_ON_PREM_URL")
     if value is None:
         return None
+    return on_prem_origin(value, "DEEPMEDCHEM_ON_PREM_URL")
+
+
+def on_prem_origin(value: str, field: str) -> str:
+    """Require the base HTTP origin so every SDK route stays on the installation."""
     url = urlsplit(value)
     if (
         url.scheme not in {"http", "https"} or not url.hostname or url.username is not None
         or url.path not in {"", "/"} or url.query or url.fragment
         or any(char.isspace() for char in value)
     ):
-        raise ValueError("DEEPMEDCHEM_ON_PREM_URL must be the site's HTTP(S) origin")
+        raise ValueError(f"{field} must be the site's HTTP(S) origin")
     return value.rstrip("/")
 
 

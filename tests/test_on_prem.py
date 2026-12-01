@@ -101,7 +101,7 @@ def test_search_many_sends_one_search_per_query_in_order_with_errors():
         result = client.search_many(
             queries, database="enamine-real", limit=5, on_progress=progress.append
         )
-    assert [path for path, _ in seen] == ["/api/v2/search"] * 5
+    assert [path for path, _ in seen] == ["/api/v2/catalog"] + ["/api/v2/search"] * 5
     assert result.run_id is None and result.status == "completed_with_errors"
     assert [(item.query.query_id, item.query.input_index) for item in result] == [
         ("a", 0),
@@ -144,7 +144,7 @@ def test_search_many_bounded_concurrency_keeps_input_order():
         result = client.search_many(queries, database="enamine-real", max_concurrency=4)
         with pytest.raises(ValueError, match="max_concurrency"):
             client.search_many(queries, database="enamine-real", max_concurrency=9)
-    assert result.status == "completed" and len(seen) == 20
+    assert result.status == "completed" and len(seen) == 21
     assert [item.query.query_id for item in result] == list(queries)
     assert [item.hits[0].smiles for item in result] == [smiles + "C" for smiles in queries.values()]
 
@@ -159,7 +159,7 @@ def test_unreachable_site_and_timeout_cancel_unsent_queries():
         assert result.queries[2].error["code"] == "site_unreachable"
 
         timed_out = client.search_many(["C", "CC"], database="enamine-real", timeout=0)
-    assert len(seen) == 2  # nothing is sent once the site is unreachable or time is up
+    assert len(seen) == 3  # nothing is sent once the site is unreachable or time is up
     assert timed_out.status == "failed"
     assert {item.error["code"] for item in timed_out} == {"client_timeout"}
 
