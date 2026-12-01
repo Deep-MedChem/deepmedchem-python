@@ -325,7 +325,7 @@ def _with_server_budget(kwargs: dict[str, Any], default: httpx.Timeout) -> dict[
     budgets = [body.get("timeout_seconds")]
     if isinstance(body.get("substructure"), dict):
         budgets.append(body["substructure"].get("timeout_seconds"))
-    budget = max((float(b) for b in budgets if isinstance(b, int | float)), default=None)
+    budget = max((float(b) for b in budgets if isinstance(b, (int, float))), default=None)
     if budget is None or default.read is None or default.read >= budget + SERVER_BUDGET_MARGIN:
         return kwargs
     return {
