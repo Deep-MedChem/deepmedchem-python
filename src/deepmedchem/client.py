@@ -5,6 +5,8 @@ import json
 import os
 import time
 from collections.abc import AsyncIterator, Iterator
+from copy import deepcopy
+from threading import Lock
 from typing import Any
 
 import httpx
@@ -13,9 +15,11 @@ from . import __version__
 from .auto import auto_options, require_auto, routing_database, similarity_plan
 from .config import (
     DEFAULT_API_URL,
+    DEFAULT_PROFILES,
     CredentialSource,
     configured_on_prem_url,
     load_config,
+    on_prem_origin,
     resolve_api_key,
     resolve_profile,
 )
@@ -66,7 +70,84 @@ class RetiredDatabaseError(DeepMedChemError, ValueError):
 
 
 class UnsupportedOnPremError(DeepMedChemError, ValueError):
-    """An argument or operation needs the hosted durable-run service, absent on-prem."""
+    """The requested operation is unavailable on the selected on-prem deployment."""
+
+
+class _SiteLibraries:
+    """One snapshot of the installed site's V2 and optional clustered indexes."""
+
+    def __init__(self, native, legacy, error):
+        self.native = {row["database_id"].casefold() for row in native.get("libraries", [])}
+        self.legacy = {
+            row["database_id"].casefold(): row
+            for row in legacy
+            if row["database_id"].casefold() not in self.native
+        }
+        self.error = error
+
+    def catalog(self, native):
+        if self.error is not None:
+            return {**native, "legacy_catalog_error": str(self.error)}
+        if self.legacy:
+            libraries = list(native.get("libraries", [])) + deepcopy(list(self.legacy.values()))
+            return {**native, "libraries": libraries}
+        return native
+
+    def route(self, ids, path, body):
+        for database in ids:
+            key = database.casefold()
+            if key in self.native:
+                continue
+            if self.error is not None:
+                raise self.error
+            if key in self.legacy:
+                return _legacy_query(self.legacy[key], path, body)
+        return None
+
+
+def _legacy_query(row, path, body):
+    database = row["database_id"]
+    fields = {"query_smiles", "database_id", "limit", "scorer", "include_synthons"}
+    if (
+        path not in {"/api/v2/search", "/api/v2/search_cheese"}
+        or body.get("include_synthons")
+        or body.keys() - fields
+    ):
+        raise UnsupportedOnPremError(
+            f"{database} supports only single-library, unfiltered similarity search.",
+            code="capability_unavailable",
+            field="database",
+        )
+    method = body.get("scorer", "morgan")
+    limit = body["limit"]
+    capabilities = row["capabilities"]
+    supported = capabilities.get("search_cheese") or []
+    if not ((method == "morgan" and capabilities.get("search") is True) or method in supported):
+        raise UnsupportedOnPremError(
+            f"{database} does not offer {method} legacy similarity search.",
+            code="capability_unavailable",
+            field="method",
+        )
+    maximum = row.get("limits", {}).get("sync_search_results", 200)
+    if type(limit) is not int or not 1 <= limit <= maximum:
+        raise ValueError(f"{database} accepts a legacy result limit from 1 to {maximum}.")
+    return {
+        "database_id": row["database_id"],
+        "mode": method,
+        "query_smiles": body["query_smiles"],
+        "limit": limit,
+    }
+
+
+def _legacy_result(query, response):
+    database = query["database_id"]
+    return {
+        **response,
+        "database_id": database,
+        "scorer": query["mode"],
+        "metric": "Classic similarity",
+        "results": [dict(row, database_id=database) for row in response["results"]],
+    }
 
 
 def _reject_durable_only(operation: str, **arguments: Any) -> None:
@@ -98,6 +179,15 @@ def _site(
             raise ValueError("api_url conflicts with DEEPMEDCHEM_ON_PREM_URL")
         api_url = site
         on_prem = True
+    elif (
+        api_url is not None
+        and api_key is None
+        and not guest
+        and profile is None
+        and credential_provider is None
+        and api_url.rstrip("/") not in {item.api_url for item in DEFAULT_PROFILES.values()}
+    ):
+        on_prem = True
     if not on_prem:
         config = load_config()
         selected_profile = resolve_profile(profile, config)
@@ -111,7 +201,7 @@ def _site(
         raise ValueError(
             "on_prem=True cannot be combined with guest, profile or credential_provider"
         )
-    return api_url, api_key or None, True
+    return on_prem_origin(api_url, "on_prem=True api_url"), api_key or None, True
 
 
 def _sent_database_ids(value: Any) -> Iterator[str]:
@@ -121,6 +211,8 @@ def _sent_database_ids(value: Any) -> Iterator[str]:
         for key, item in value.items():
             if key == "database_id" and isinstance(item, str):
                 yield item
+            elif key == "databases" and isinstance(item, list):
+                yield from (database for database in item if isinstance(database, str))
             else:
                 yield from _sent_database_ids(item)
     elif isinstance(value, list):
@@ -198,18 +290,20 @@ def _should_retry(response: httpx.Response) -> bool:
     return True
 
 
-def _raise_api_error(response: httpx.Response) -> None:
+def _raise_api_error(response: httpx.Response, *, on_prem: bool = False) -> None:
     try:
         payload = response.json()
     except ValueError:
         payload = {}
-    error = payload.get("error") or payload.get("detail") or {}
+    if not isinstance(payload, dict):
+        payload = {}
+    error = payload.get("error") or payload.get("detail") or payload.get("message") or {}
     if not isinstance(error, dict):
         error = {"message": str(error)}
     code = str(error.get("code") or "api_error")
     message = str(error.get("message") or f"API returned {response.status_code}")
     error_class = DeepMedChemError
-    retired = _retired_database_message(response, code, error.get("field"))
+    retired = None if on_prem else _retired_database_message(response, code, error.get("field"))
     if retired:
         error_class, code, message = RetiredDatabaseError, "retired_database", retired
     raise error_class(
@@ -371,7 +465,7 @@ class Client:
     Set ``guest=True`` to skip saved/environment credentials. Account-only operations
     require a configured key. ``is_guest`` reports the resolved authentication mode.
 
-    Set ``DEEPMEDCHEM_ON_PREM_URL`` or pass ``on_prem=True`` with ``api_url``.
+    Pass a private site as ``api_url`` or set ``DEEPMEDCHEM_ON_PREM_URL``.
     On-prem clients talk only to the configured site: no profile, saved,
     environment or provider credentials are read, guest restrictions do not apply, and
     :meth:`search_many` sends one synchronous search per query instead of a durable run.
@@ -406,6 +500,8 @@ class Client:
             credential_provider=credential_provider,
             on_prem=on_prem,
         )
+        self._site_libraries: _SiteLibraries | None = None
+        self._discovery_lock = Lock()
         self.is_guest = token is None and not self.is_on_prem
         client_version = application_version or __version__
         self._client = httpx.Client(
@@ -447,6 +543,19 @@ class Client:
         """Send one request with retries; return the decoded JSON and the final response."""
 
         _check_guest_access(self.is_guest, method, path)
+        legacy = None
+        if self.is_on_prem and method == "POST" and path.startswith("/api/v2/"):
+            body = kwargs.get("json")
+            ids = [value for value in _sent_database_ids(body) if value != "auto"]
+            if ids:
+                if self._site_libraries is None:
+                    with self._discovery_lock:
+                        if self._site_libraries is None:
+                            self.catalog()
+                legacy = self._site_libraries.route(ids, path, body)
+                if legacy is not None:
+                    path = "/api/legacy/search"
+                    kwargs["json"] = legacy
         for attempt in range(self._max_retries + 1):
             response = None
             try:
@@ -455,8 +564,9 @@ class Client:
                     time.sleep(_retry_delay(response, attempt, self._retry_backoff))
                     continue
                 if response.is_error:
-                    _raise_api_error(response)
-                return response.json(), response
+                    _raise_api_error(response, on_prem=self.is_on_prem)
+                payload = response.json()
+                return (_legacy_result(legacy, payload) if legacy else payload), response
             except DeepMedChemError:
                 raise
             except httpx.HTTPError as error:
@@ -475,9 +585,21 @@ class Client:
         raise AssertionError("unreachable")
 
     def catalog(self) -> dict[str, Any]:
-        """Return the platform catalog of searchable databases."""
-
-        return self._request("GET", "/api/v2/catalog")
+        """Refresh the site catalogue, including its enabled legacy clustered indexes."""
+        native, response = self._request_with_response("GET", "/api/v2/catalog")
+        if not self.is_on_prem:
+            return native
+        legacy = []
+        error = None
+        if response.headers.get("X-Cheese-Legacy-Catalog") == "enabled":
+            try:
+                payload = self._request("GET", "/api/legacy/catalog")
+                legacy = payload["libraries"]
+            except DeepMedChemError as exc:
+                error = exc
+        snapshot = _SiteLibraries(native, legacy, error)
+        self._site_libraries = snapshot
+        return snapshot.catalog(native)
 
     def usage(self) -> Usage:
         """Return the account plan and today's CHEESE Credit balance; costs no credits."""
@@ -655,9 +777,7 @@ class Client:
         from .batch import normalize_queries, search_locally, start_batch, wait_and_collect
 
         if self.is_on_prem:
-            _reject_durable_only(
-                "search_many", state_file=state_file, poll_interval=poll_interval
-            )
+            _reject_durable_only("search_many", state_file=state_file, poll_interval=poll_interval)
         elif max_concurrency is not None:
             raise ValueError("max_concurrency applies only to on_prem=True clients")
         database_id = resolve_database(database)
@@ -1037,6 +1157,8 @@ class AsyncClient:
             credential_provider=credential_provider,
             on_prem=on_prem,
         )
+        self._site_libraries: _SiteLibraries | None = None
+        self._discovery_lock: asyncio.Lock | None = None
         self.is_guest = token is None and not self.is_on_prem
         client_version = application_version or __version__
         self._client = httpx.AsyncClient(
@@ -1077,6 +1199,21 @@ class AsyncClient:
         """Send one request with retries; return the decoded JSON and the final response."""
 
         _check_guest_access(self.is_guest, method, path)
+        legacy = None
+        if self.is_on_prem and method == "POST" and path.startswith("/api/v2/"):
+            body = kwargs.get("json")
+            ids = [value for value in _sent_database_ids(body) if value != "auto"]
+            if ids:
+                if self._site_libraries is None:
+                    if self._discovery_lock is None:
+                        self._discovery_lock = asyncio.Lock()
+                    async with self._discovery_lock:
+                        if self._site_libraries is None:
+                            await self.catalog()
+                legacy = self._site_libraries.route(ids, path, body)
+                if legacy is not None:
+                    path = "/api/legacy/search"
+                    kwargs["json"] = legacy
         for attempt in range(self._max_retries + 1):
             response = None
             try:
@@ -1085,8 +1222,9 @@ class AsyncClient:
                     await asyncio.sleep(_retry_delay(response, attempt, self._retry_backoff))
                     continue
                 if response.is_error:
-                    _raise_api_error(response)
-                return response.json(), response
+                    _raise_api_error(response, on_prem=self.is_on_prem)
+                payload = response.json()
+                return (_legacy_result(legacy, payload) if legacy else payload), response
             except DeepMedChemError:
                 raise
             except httpx.HTTPError as error:
@@ -1105,9 +1243,21 @@ class AsyncClient:
         raise AssertionError("unreachable")
 
     async def catalog(self) -> dict[str, Any]:
-        """Return the platform catalog of searchable databases."""
-
-        return await self._request("GET", "/api/v2/catalog")
+        """Refresh the site catalogue, including its enabled legacy clustered indexes."""
+        native, response = await self._request_with_response("GET", "/api/v2/catalog")
+        if not self.is_on_prem:
+            return native
+        legacy = []
+        error = None
+        if response.headers.get("X-Cheese-Legacy-Catalog") == "enabled":
+            try:
+                payload = await self._request("GET", "/api/legacy/catalog")
+                legacy = payload["libraries"]
+            except DeepMedChemError as exc:
+                error = exc
+        snapshot = _SiteLibraries(native, legacy, error)
+        self._site_libraries = snapshot
+        return snapshot.catalog(native)
 
     async def usage(self) -> Usage:
         """Return the account plan and today's CHEESE Credit balance; costs no credits."""
@@ -1379,12 +1529,12 @@ def _substructure_query(
     names = {
         "rdkit.mol_wt": "MolWt",
         "rdkit.crippen_logp": "MolLogP",
-        "rdkit.hbd": "HBD",
-        "rdkit.hba": "HBA",
-        "rdkit.rotatable_bonds": "RotB",
+        "rdkit.hbd": "NumHDonors",
+        "rdkit.hba": "NumHAcceptors",
+        "rdkit.rotatable_bonds": "NumRotatableBonds",
         "rdkit.tpsa": "TPSA",
         "rdkit.fraction_csp3": "FractionCSP3",
-        "rdkit.aromatic_rings": "AromaticRings",
+        "rdkit.aromatic_rings": "NumAromaticRings",
     }
     bounds = {}
     for condition in filters.where:

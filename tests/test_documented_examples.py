@@ -132,7 +132,7 @@ def test_every_published_sdk_example_executes(monkeypatch, tmp_path):
 
     def docs_client(*args, **kwargs):
         kwargs["transport"] = httpx.MockTransport(router)
-        kwargs.setdefault("api_url", "https://docs-contract.invalid")
+        kwargs.setdefault("api_url", "https://api.deepmedchem.com")
         return real_client(*args, **kwargs)
 
     monkeypatch.setenv("DMC_API_KEY", "docs-contract-key")
