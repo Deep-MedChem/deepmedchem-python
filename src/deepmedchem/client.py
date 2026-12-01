@@ -290,6 +290,65 @@ def _should_retry(response: httpx.Response) -> bool:
     return True
 
 
+# Errors raised before the request reached the service: re-sending cannot repeat work.
+_NOT_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+# Seconds the client waits beyond a search's own server-side budget (timeout_seconds).
+SERVER_BUDGET_MARGIN = 15.0
+
+
+def _resend_is_safe(method: str, kwargs: dict[str, Any]) -> bool:
+    """Whether a request whose outcome is unknown may be sent again.
+
+    A POST without an Idempotency-Key starts work on the service (a search occupies a
+    worker until it ends, even after the client stopped waiting). Sending it again would
+    run the same work twice, so only reads and keyed POSTs are re-sent after the service
+    may have received them."""
+    if method.upper() != "POST":
+        return True
+    headers = {key.lower() for key in (kwargs.get("headers") or {})}
+    return "idempotency-key" in headers
+
+
+def _should_resend(response: httpx.Response, method: str, kwargs: dict[str, Any]) -> bool:
+    """429/503 mean the service did not admit the request; 504 means it may still run it."""
+    if not _should_retry(response):
+        return False
+    return response.status_code != 504 or _resend_is_safe(method, kwargs)
+
+
+def _with_server_budget(kwargs: dict[str, Any], default: httpx.Timeout) -> dict[str, Any]:
+    """Wait longer than the search's own ``timeout_seconds``, so the client does not give up
+    on (and then report as failed) a search the service is still allowed to finish."""
+    body = kwargs.get("json")
+    if not isinstance(body, dict) or "timeout" in kwargs:
+        return kwargs
+    budgets = [body.get("timeout_seconds")]
+    if isinstance(body.get("substructure"), dict):
+        budgets.append(body["substructure"].get("timeout_seconds"))
+    budget = max((float(b) for b in budgets if isinstance(b, int | float)), default=None)
+    if budget is None or default.read is None or default.read >= budget + SERVER_BUDGET_MARGIN:
+        return kwargs
+    return {
+        **kwargs,
+        "timeout": httpx.Timeout(
+            connect=default.connect,
+            read=budget + SERVER_BUDGET_MARGIN,
+            write=default.write,
+            pool=default.pool,
+        ),
+    }
+
+
+def _timed_out_unsent(timeout: float | None) -> DeepMedChemError:
+    waited = f" within {timeout:g} s" if timeout else ""
+    return DeepMedChemError(
+        f"The service did not answer{waited}. The request was not sent again because the "
+        "service may still be running it; retry later, or pass a larger timeout= to the client.",
+        code="client_timeout",
+        retryable=True,
+    )
+
+
 def _raise_api_error(response: httpx.Response, *, on_prem: bool = False) -> None:
     try:
         payload = response.json()
@@ -556,11 +615,12 @@ class Client:
                 if legacy is not None:
                     path = "/api/legacy/search"
                     kwargs["json"] = legacy
+        kwargs = _with_server_budget(kwargs, self._client.timeout)
         for attempt in range(self._max_retries + 1):
             response = None
             try:
                 response = self._client.request(method, path, **kwargs)
-                if _should_retry(response) and attempt < self._max_retries:
+                if _should_resend(response, method, kwargs) and attempt < self._max_retries:
                     time.sleep(_retry_delay(response, attempt, self._retry_backoff))
                     continue
                 if response.is_error:
@@ -570,6 +630,16 @@ class Client:
             except DeepMedChemError:
                 raise
             except httpx.HTTPError as error:
+                sent = not isinstance(error, _NOT_SENT)
+                if sent and not _resend_is_safe(method, kwargs):
+                    if isinstance(error, httpx.TimeoutException):
+                        timeout = kwargs.get("timeout", self._client.timeout)
+                        raise _timed_out_unsent(timeout.read) from error
+                    raise DeepMedChemError(
+                        f"Platform request failed: {type(error).__name__}",
+                        code="transport_error",
+                        retryable=True,
+                    ) from error
                 if attempt < self._max_retries:
                     time.sleep(_retry_delay(response, attempt, self._retry_backoff))
                     continue
@@ -1214,11 +1284,12 @@ class AsyncClient:
                 if legacy is not None:
                     path = "/api/legacy/search"
                     kwargs["json"] = legacy
+        kwargs = _with_server_budget(kwargs, self._client.timeout)
         for attempt in range(self._max_retries + 1):
             response = None
             try:
                 response = await self._client.request(method, path, **kwargs)
-                if _should_retry(response) and attempt < self._max_retries:
+                if _should_resend(response, method, kwargs) and attempt < self._max_retries:
                     await asyncio.sleep(_retry_delay(response, attempt, self._retry_backoff))
                     continue
                 if response.is_error:
@@ -1228,6 +1299,16 @@ class AsyncClient:
             except DeepMedChemError:
                 raise
             except httpx.HTTPError as error:
+                sent = not isinstance(error, _NOT_SENT)
+                if sent and not _resend_is_safe(method, kwargs):
+                    if isinstance(error, httpx.TimeoutException):
+                        timeout = kwargs.get("timeout", self._client.timeout)
+                        raise _timed_out_unsent(timeout.read) from error
+                    raise DeepMedChemError(
+                        f"Platform request failed: {type(error).__name__}",
+                        code="transport_error",
+                        retryable=True,
+                    ) from error
                 if attempt < self._max_retries:
                     await asyncio.sleep(_retry_delay(response, attempt, self._retry_backoff))
                     continue
