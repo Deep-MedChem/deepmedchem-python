@@ -58,9 +58,10 @@ _register(
 )
 _register(VendorContact("XtalPi", "VAST@XtalPi.com"), "vast-2026-h2", "XTALPI", "XTALPI-SYNTHON")
 _register(
-    VendorContact("OTAVA Chemicals", "sales@otavachemicals.com"),
+    VendorContact("OTAVA Chemicals", "info@otava.ca"),
     "cheminfinita-2026-02",
     "CHEMINFINITA-SYNTHON",
+    "CHEMRIYA",
 )
 _register(
     VendorContact("eMolecules", "sales@emolecules.com"),
@@ -91,7 +92,6 @@ _register(
     "ENAMINE-REAL",
     "ENAMINE-CARBOXYLIC",
 )
-_register(VendorContact("Chemriya", "info@chemriya.com"), "CHEMRIYA")
 _register(
     VendorContact("Mcule", "order@mcule.com"),
     "MCULE-FULL",

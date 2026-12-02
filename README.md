@@ -175,7 +175,7 @@ freedom          296.4B  yes     sales@chem-space.com
 explore            9.5T  yes     sales@emolecules.com
 synple             7.6T  yes     sales@emolecules.com
 vast               6.8B  yes     VAST@XtalPi.com
-cheminfinita     794.2B  -       sales@otavachemicals.com
+cheminfinita     794.2B  -       info@otava.ca
 spacem1            1.5B  -       hello@molecule.one
 
 7 databases. Lead times vary by database; see --detailed.
@@ -241,7 +241,7 @@ Full database IDs remain supported. Abbreviations resolve to the releases listed
 | `freedom` | Make-On-Demand | 296.4B | 5–6 weeks | >80% | yes | sales@chem-space.com | [🔗](https://chem-space.com/freedom-space) |
 | `explore` | Make-On-Demand | 9.5T | 3–4 weeks | >85% | yes | sales@emolecules.com | [🔗](https://www.emolecules.com/products/explore) |
 | `synple` | Make-On-Demand | 7.6T | 3–4 weeks | >85% | yes | sales@emolecules.com | [🔗](https://www.emolecules.com/products/explore) |
-| `cheminfinita` | Make-On-Demand | 794.2B | 5–8 weeks | 55–85% | - | sales@otavachemicals.com | [🔗](https://www.otavachemicals.com/) |
+| `cheminfinita` | Make-On-Demand | 794.2B | 5–8 weeks | 55–85% | - | info@otava.ca | [🔗](https://www.otavachemicals.com/) |
 | `spacem1` | Make-On-Demand | 1.5B | 2–6 weeks | >85% | - | hello@molecule.one | [🔗](https://molecule.one/) |
 | `vast` | Make-On-Demand | 6.8B | 2–4 weeks | 85%+ | yes | VAST@XtalPi.com | [🔗](https://aifchem.com/) |
 
