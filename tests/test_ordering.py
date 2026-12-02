@@ -29,6 +29,22 @@ def test_all_current_databases_have_real_procurement_contacts() -> None:
         assert "@" in contact.email
 
 
+def test_otava_quotation_drafts_for_current_and_legacy_database_ids(tmp_path) -> None:
+    source = tmp_path / "results.csv"
+    _write_csv(source, [
+        {"database_id": database, "product_id": f"otava-{index}", "smiles": "CCO"}
+        for index, database in enumerate(("cheminfinita-2026-02", "CHEMINFINITA-SYNTHON", "CHEMRIYA"))
+    ])
+
+    bundle = prepare_order(source, get_quote=True, output_dir=tmp_path / "quotes")
+
+    assert len(bundle.drafts) == 1
+    assert bundle.drafts[0].vendor == "OTAVA Chemicals"
+    assert bundle.drafts[0].email == "info@otava.ca"
+    assert bundle.drafts[0].mailto_url.startswith("mailto:info@otava.ca?")
+    assert len(bundle.drafts[0].molecules) == 3
+
+
 def test_prepare_quote_groups_by_email_and_writes_only_safe_columns(tmp_path) -> None:
     source = tmp_path / "results.csv"
     _write_csv(
