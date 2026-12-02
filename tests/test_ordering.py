@@ -31,10 +31,14 @@ def test_all_current_databases_have_real_procurement_contacts() -> None:
 
 def test_otava_quotation_drafts_for_current_and_legacy_database_ids(tmp_path) -> None:
     source = tmp_path / "results.csv"
-    _write_csv(source, [
-        {"database_id": database, "product_id": f"otava-{index}", "smiles": "CCO"}
-        for index, database in enumerate(("cheminfinita-2026-02", "CHEMINFINITA-SYNTHON", "CHEMRIYA"))
-    ])
+    database_ids = ("cheminfinita-2026-02", "CHEMINFINITA-SYNTHON", "CHEMRIYA")
+    _write_csv(
+        source,
+        [
+            {"database_id": database, "product_id": f"otava-{index}", "smiles": "CCO"}
+            for index, database in enumerate(database_ids)
+        ],
+    )
 
     bundle = prepare_order(source, get_quote=True, output_dir=tmp_path / "quotes")
 
