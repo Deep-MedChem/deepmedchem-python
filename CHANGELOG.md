@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- An automatic search that selects no database now says why and what to pass, instead of
+  "No database supports this request.": for example that one catalogue was left out because
+  catalogues were not requested, and that `include_catalogues=True` or a named `database`
+  searches it. The reasons come from the plan the service attaches to the error.
 - On-prem CHEESE: `Hit.structure_id` (the same structure has the same ID in every library) and
   `Hit.also_in` (the other installed catalogues that hold it) are typed fields. `also_in` is
   `None` when the site did not look and empty when no other catalogue holds the structure.
