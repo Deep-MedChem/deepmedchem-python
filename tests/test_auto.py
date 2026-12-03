@@ -167,3 +167,76 @@ def test_substructure_omitted_database_matches_explicit_auto_sync_async_and_faca
     asyncio.run(run())
     assert all(item == captured[0] for item in captured)
     assert captured[0][0] == "/api/v2/search_auto"
+
+
+def no_database_transport(excluded, seen):
+    def handle(request):
+        seen.append(request.url.path)
+        routing = {
+            "policy": "all-eligible-v1",
+            "scope": "orderable",
+            "selected": [],
+            "excluded": excluded,
+        }
+        return httpx.Response(
+            400,
+            json={
+                "error": {
+                    "code": "no_eligible_databases",
+                    "message": "No database supports this request.",
+                    "details": {"routing": routing},
+                }
+            },
+        )
+
+    return httpx.MockTransport(handle)
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_empty_automatic_selection_names_the_left_out_catalogues(asynchronous):
+    seen = []
+    excluded = [{"database_id": "mcule-aa-in-stock", "reason": "catalogues_not_requested"}]
+    connection = dict(api_key="test", transport=no_database_transport(excluded, seen))
+
+    async def run():
+        async with dmc.AsyncClient(**connection) as client:
+            return await client.search("NC(Cc1ccccc1)C(=O)O")
+
+    with pytest.raises(dmc.DeepMedChemError) as error:
+        if asynchronous:
+            asyncio.run(run())
+        else:
+            with dmc.Client(**connection) as client:
+                client.search("NC(Cc1ccccc1)C(=O)O")
+    assert str(error.value) == (
+        "Automatic database selection chose no database: 1 catalogue was left out because "
+        "catalogues were not requested (mcule-aa-in-stock). Pass include_catalogues=True "
+        "(CLI: --all) to search catalogues too, or name one, e.g. database='mcule-aa-in-stock'."
+    )
+    assert error.value.code == "no_eligible_databases"
+    assert error.value.status_code == 400
+    assert error.value.details["routing"]["excluded"] == excluded
+    assert seen == ["/api/v2/search_auto"]  # the plan came with the error; nothing was re-sent
+
+
+def test_empty_automatic_selection_groups_other_reasons_and_keeps_unexplained_errors():
+    excluded = [
+        {"database_id": "a-space", "reason": "synthesis_time_exceeded"},
+        {"database_id": "b-space", "reason": "synthesis_time_exceeded"},
+        {"database_id": "c-space", "reason": "some_new_reason"},
+    ]
+    connection = dict(api_key="test", transport=no_database_transport(excluded, []))
+    with dmc.Client(**connection) as client:
+        with pytest.raises(dmc.DeepMedChemError) as error:
+            client.search("CCO", synthesis="7d")
+    assert str(error.value) == (
+        "Automatic database selection chose no database: 2 databases were left out because "
+        "synthesis takes longer than requested (a-space, b-space); 1 database was left out "
+        'because some_new_reason (c-space). Relax the request, or name a database, e.g. '
+        'database="<id>".'
+    )
+
+    connection = dict(api_key="test", transport=no_database_transport([], []))
+    with dmc.Client(**connection) as client:
+        with pytest.raises(dmc.DeepMedChemError, match="^No database supports this request.$"):
+            client.search("CCO")

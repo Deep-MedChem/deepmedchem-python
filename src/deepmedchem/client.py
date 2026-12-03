@@ -349,6 +349,50 @@ def _timed_out_unsent(timeout: float | None) -> DeepMedChemError:
     )
 
 
+_EXCLUSION_REASONS = {
+    "catalogues_not_requested": "catalogues were not requested",
+    "outside_requested_databases": "not among the requested databases",
+    "not_orderable": "not orderable (scope='orderable')",
+    "availability_mismatch": "a different availability was requested",
+    "synthesis_time_unknown": "synthesis time is unknown",
+    "synthesis_time_exceeded": "synthesis takes longer than requested",
+    "catalog_unavailable": "the catalogue is unavailable",
+}
+
+
+def _empty_selection_message(details: Any) -> str | None:
+    """Say why automatic selection chose nothing, from the plan the service attached."""
+
+    plan = details.get("routing") if isinstance(details, dict) else None
+    rows = plan.get("excluded") if isinstance(plan, dict) else None
+    if not isinstance(rows, list):
+        return None
+    by_reason: dict[str, list[str]] = {}
+    for row in rows:
+        if isinstance(row, dict) and row.get("database_id") and row.get("reason"):
+            by_reason.setdefault(str(row["reason"]), []).append(str(row["database_id"]))
+    if not by_reason:
+        return None
+    parts = []
+    for reason, ids in by_reason.items():
+        shown = ", ".join(ids[:5]) + (f" and {len(ids) - 5} more" if len(ids) > 5 else "")
+        if reason == "catalogues_not_requested":
+            noun = "catalogue was" if len(ids) == 1 else "catalogues were"
+        else:
+            noun = "database was" if len(ids) == 1 else "databases were"
+        explained = _EXCLUSION_REASONS.get(reason, reason)
+        parts.append(f"{len(ids)} {noun} left out because {explained} ({shown})")
+    catalogues = by_reason.get("catalogues_not_requested")
+    if catalogues:
+        advice = (
+            "Pass include_catalogues=True (CLI: --all) to search catalogues too, or name "
+            f"one, e.g. database={catalogues[0]!r}."
+        )
+    else:
+        advice = "Relax the request, or name a database, e.g. database=\"<id>\"."
+    return f"Automatic database selection chose no database: {'; '.join(parts)}. {advice}"
+
+
 def _raise_api_error(response: httpx.Response, *, on_prem: bool = False) -> None:
     try:
         payload = response.json()
@@ -365,6 +409,8 @@ def _raise_api_error(response: httpx.Response, *, on_prem: bool = False) -> None
     retired = None if on_prem else _retired_database_message(response, code, error.get("field"))
     if retired:
         error_class, code, message = RetiredDatabaseError, "retired_database", retired
+    elif code == "no_eligible_databases":
+        message = _empty_selection_message(error.get("details")) or message
     raise error_class(
         message,
         code=code,
