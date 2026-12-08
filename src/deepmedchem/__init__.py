@@ -1,6 +1,6 @@
 """Official Python client for the DeepMedChem platform API."""
 
-__version__ = "0.4.0b7"
+__version__ = "0.4.0b8"
 
 from . import aio, subsets
 from .batch import BatchQuery, BatchQueryResult, BatchResult, read_queries
@@ -29,11 +29,14 @@ from .client import (
     DMCClient,
     DMCError,
     RetiredDatabaseError,
+    UnsupportedOnPremError,
 )
 from .config import Config, CredentialError, CredentialProvider
 from .facade import catalog, sample, search, substructure, usage
 from .models import (
+    AlsoIn,
     Batch,
+    CombinedHit,
     Hit,
     Molecule,
     Observation,
@@ -47,6 +50,7 @@ from .models import (
     SubstructureResult,
     SynthesisEstimate,
     Usage,
+    combine_results,
 )
 from .optimization import (
     AsyncOptimization,
@@ -73,6 +77,7 @@ from .subsets import SUBSETS, Filters, Pattern, PropertyCondition, Subset
 
 __all__ = [
     "AllOf",
+    "AlsoIn",
     "AnyOf",
     "AsyncClient",
     "AsyncDMCClient",
@@ -83,6 +88,7 @@ __all__ = [
     "BatchQueryResult",
     "BatchResult",
     "Client",
+    "CombinedHit",
     "Config",
     "Constraint",
     "Constraints",
@@ -135,10 +141,12 @@ __all__ = [
     "Subset",
     "SubstructureResult",
     "SynthesisEstimate",
+    "UnsupportedOnPremError",
     "Usage",
     "__version__",
     "aio",
     "catalog",
+    "combine_results",
     "normalize_scores",
     "optimize",
     "prepare_order",

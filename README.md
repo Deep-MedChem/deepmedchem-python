@@ -7,7 +7,7 @@
 [![Production API](https://img.shields.io/badge/API-api.deepmedchem.com-0A7EA4?style=flat-square)](https://api.deepmedchem.com/api/v2/docs)
 [![Documentation](https://img.shields.io/badge/docs-docs.deepmedchem.com-4B32C3?style=flat-square)](https://docs.deepmedchem.com/)
 
-The official, chemistry-thin Python client for the DeepMedChem hosted chemical-space platform.
+The official, chemistry-thin Python client for the DeepMedChem chemical-space platform and on-prem CHEESE installations.
 It contains no RDKit, models, databases, or proprietary search implementation.
 
 > **Beta:** `deepmedchem` 0.4 is available for early use. APIs may still change before the
@@ -33,7 +33,74 @@ on its own. The key goes to the OS keyring when one is available, otherwise to a
 file (mode 0600) next to the SDK config. Use `--no-browser` to force the print-only behaviour and
 `--token-stdin` to paste an existing key from a pipe.
 
-## Search without an account
+## Use your on-prem CHEESE deployment
+
+Install the `deepmedchem` wheel supplied with your deployment. The supplied wheelhouse includes pinned dependencies for Linux x86-64 and CPython 3.11. To install from extracted release media into an active virtual environment:
+
+```bash
+python -m pip install --no-index --find-links ./sdk/wheelhouse --require-hashes -r ./sdk/wheelhouse/requirements.lock
+```
+
+Give the client your installation’s base URL. Replace the example hostname with the one your company provides. All requests go to that site, including the catalog lookup. No login or per-user API key is required.
+
+```python
+from deepmedchem import Client
+
+with Client(api_url="https://cheese.your-pharma-company.com") as cheese:
+    print([library["database_id"] for library in cheese.catalog()["libraries"]])
+    hits = cheese.search("O=C(O)CNc1ccc(Br)c(Cl)c1C(=O)O", database="mcule-aa-in-stock", limit=3)
+    for hit in hits.hits:
+        print(hit.catalog_id, hit.score)
+```
+
+A site with several libraries marks each hit with a `structure_id` (the same structure has the same ID in every library) and lists the other catalogues that hold it in `also_in`. To search several libraries and keep each compound once:
+
+```python
+from deepmedchem import Client, combine_results
+
+with Client(api_url="https://cheese.your-pharma-company.com") as cheese:
+    catalog = cheese.catalog()
+    results = [cheese.search("O=C(O)CNc1ccc(Br)c(Cl)c1C(=O)O", database=library["database_id"], limit=50)
+               for library in catalog["libraries"]]
+    for compound in combine_results(results, library_order=catalog.get("library_order")):
+        print(compound.database_id, compound.catalog_id, compound.score, [source.database_id for source in compound.sources[1:]])
+```
+
+Each row names the chosen source first: the cheapest where prices exist, otherwise the first library in the site's order.
+
+For a shared notebook kernel or shell, configure the site once:
+
+```bash
+export DEEPMEDCHEM_ON_PREM_URL=https://cheese.your-pharma-company.com
+dmc databases
+python examples/docs/on_prem_search.py
+```
+
+In this environment `Client()`, `AsyncClient()` and the Python search helpers use the configured site and skip saved cloud credentials. In a portable notebook, use `Client(on_prem=True)` so a missing kernel setting raises an error before sending a query. Open the [on-prem search notebook](examples/notebooks/on_prem_search.ipynb) in the **CHEESE (on-prem)** kernel. The [runnable search example](examples/docs/on_prem_search.py) also accepts `--site` and `--database`. The site serves its API documentation at `/api/v2/docs`.
+
+### Site catalogue and search capabilities
+
+`Client(api_url=site).catalog()["libraries"]` lists the V2 and optional legacy
+libraries installed at that URL. Use each row's `database_id` directly with
+`search`. The client discovers the route even if you search before listing the
+catalogue. Call `catalog()` again after the administrator changes the roster.
+`AsyncClient` and `dmc databases --on-prem SITE` use the same discovery.
+
+Rows with `kind="legacy_clustered"` support single-library, unfiltered
+similarity. Their `capabilities` and `limits` describe the methods and maximum hit
+count. For example, on a site that includes ZINC15 and Enamine amino acids:
+
+```python
+with Client(api_url="https://cheese.your-pharma-company.com") as cheese:
+    hits = cheese.search("CCO", database="ZINC15", method="morgan", limit=3)
+    stock = cheese.search_substructure("c1ccccc1", database="enamine-aa", where="mw<=450", limit=3)
+```
+
+Automatic database selection uses the site's V2 planner. If the optional legacy
+service is unavailable, the catalogue includes `legacy_catalog_error` and the
+available V2 libraries.
+
+## Hosted search without an account
 
 When no API key is configured, the SDK uses guest access for catalog, unfiltered
 single-database similarity search (Morgan, shape or ESP), and sampling. Pass `guest=True`
@@ -108,7 +175,7 @@ freedom          296.4B  yes     sales@chem-space.com
 explore            9.5T  yes     sales@emolecules.com
 synple             7.6T  yes     sales@emolecules.com
 vast               6.8B  yes     VAST@XtalPi.com
-cheminfinita     794.2B  -       sales@otavachemicals.com
+cheminfinita     794.2B  -       info@otava.ca
 spacem1            1.5B  -       hello@molecule.one
 
 7 databases. Lead times vary by database; see --detailed.
@@ -174,7 +241,7 @@ Full database IDs remain supported. Abbreviations resolve to the releases listed
 | `freedom` | Make-On-Demand | 296.4B | 5–6 weeks | >80% | yes | sales@chem-space.com | [🔗](https://chem-space.com/freedom-space) |
 | `explore` | Make-On-Demand | 9.5T | 3–4 weeks | >85% | yes | sales@emolecules.com | [🔗](https://www.emolecules.com/products/explore) |
 | `synple` | Make-On-Demand | 7.6T | 3–4 weeks | >85% | yes | sales@emolecules.com | [🔗](https://www.emolecules.com/products/explore) |
-| `cheminfinita` | Make-On-Demand | 794.2B | 5–8 weeks | 55–85% | - | sales@otavachemicals.com | [🔗](https://www.otavachemicals.com/) |
+| `cheminfinita` | Make-On-Demand | 794.2B | 5–8 weeks | 55–85% | - | info@otava.ca | [🔗](https://www.otavachemicals.com/) |
 | `spacem1` | Make-On-Demand | 1.5B | 2–6 weeks | >85% | - | hello@molecule.one | [🔗](https://molecule.one/) |
 | `vast` | Make-On-Demand | 6.8B | 2–4 weeks | 85%+ | yes | VAST@XtalPi.com | [🔗](https://aifchem.com/) |
 
@@ -634,6 +701,46 @@ selection = (
 )
 ```
 
+### Similarity thresholds
+
+`maximize_similarity` chooses the one ranking metric. `require_similarity` adds exact bounds that
+every returned molecule must pass. All thresholds must pass (AND); a lower and an upper bound on
+one metric form an interval; and a threshold may use the ranking metric itself.
+
+```python
+selection = (
+    Selection.from_database("enamine-real-v5a")
+    .reference("query", smiles="CC(=O)Oc1ccccc1C(=O)O")
+    .require_similarity("rdkit.ecfp4_tanimoto", reference="query", gte=0.4, lt=0.85)
+    .require_similarity("cheese.shape", reference="query", gte=0.7)
+    .maximize_similarity("cheese.shape", reference="query")
+    .include("constraint_evidence")
+    .limit(50)
+)
+```
+
+| Metric ID | Score | Range |
+| --- | --- | --- |
+| `rdkit.ecfp4_tanimoto` | RDKit Tanimoto on Morgan fingerprints (radius 2, 2048 bits) | 0 to 1 |
+| `cheese.shape` | Cosine of CHEESE shape embeddings | -1 to 1 |
+| `cheese.electrostatic` | Cosine of CHEESE electrostatic embeddings | -1 to 1 |
+
+- Operators are `gt`, `gte`, `lt`, and `lte`. Scores are compared unrounded; `constraint_evidence`
+  shows each hit's value rounded to four decimals.
+- Thresholds need a ranked selection with exactly one similarity objective, and must use that
+  objective's reference. Unsupported metrics or operators, non-finite values, values outside the
+  metric's range, and contradictory bounds are rejected (HTTP 422) before any search or run starts.
+- Scores for the ranking metric are reused. A threshold on another CHEESE metric runs that model
+  on each remaining candidate, so it costs more than an ECFP4 threshold.
+
+Thresholds filter the candidate pool the engine evaluates for this query, before `limit` is
+applied. The engine proposes candidates with an ECFP4 prescreen, assembles them, applies the
+exact filters, scores them, applies the thresholds, and then ranks and truncates. If too few
+candidates pass, it enlarges the pool up to a fixed bound; the response can still hold fewer than
+`limit` hits, with a `partial_results` warning and `counts.similarity_threshold_dropped`.
+Thresholds therefore do not guarantee the globally best matching molecules in the whole chemical
+space.
+
 Property-filtered random sampling uses the same selection contract without acquisition:
 
 ```python
@@ -1002,3 +1109,8 @@ dmc optimize run amino-acid-qed -d enamine --query-file query.json --objectives 
 The query format is `structure-query/1`. Synthon sampling does not support structural
 constraints; catalogue sampling can use them through a selection. These features require
 a compatible server and remain subject to the account/guest capabilities it advertises.
+
+Automatic database selection also applies to `Client.search_substructure`,
+`AsyncClient.search_substructure`, `dmc.substructure`, and `dmc substructure`
+when the database is omitted. Pass an explicit database to restrict the search;
+automatic mode retains its capability, availability, and synthesis-time filters.

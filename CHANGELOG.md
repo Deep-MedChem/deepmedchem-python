@@ -1,5 +1,44 @@
 # Changelog
 
+## Unreleased
+
+## 0.4.0b8 — 2026-12-08
+
+First PyPI release since 0.4.0b7. It also contains the on-prem builds 0.4.0b7+onprem1 to
++onprem3 listed below.
+
+- A search is sent once: a POST that may still be running on the service is no longer
+  re-sent after a read timeout, a dropped connection or a 504. 429 and 503 are still retried.
+- Add `Selection.require_similarity(metric, reference=..., gt=/gte=/lt=/lte=)`: similarity
+  bounds every returned molecule must pass, while `maximize_similarity` keeps the ranking.
+- Substructure searches default to automatic database routing.
+- On-prem CHEESE: one site URL discovers the installed libraries and routes each search.
+- Otava orders and quotes go to the new address.
+- An automatic search that selects no database now says why and what to pass, instead of
+  "No database supports this request.": for example that one catalogue was left out because
+  catalogues were not requested, and that `include_catalogues=True` or a named `database`
+  searches it. The reasons come from the plan the service attaches to the error.
+- On-prem CHEESE: `Hit.structure_id` (the same structure has the same ID in every library) and
+  `Hit.also_in` (the other installed catalogues that hold it) are typed fields. `also_in` is
+  `None` when the site did not look and empty when no other catalogue holds the structure.
+- Add `combine_results(results, library_order=...)`: searches of several libraries as one row
+  per structure, best score first, with the cheapest priced source chosen (else the first
+  library) and every source listed. Requires a site that sends `structure_id`.
+
+## 0.4.0b7+onprem2 — 2026-11-23
+
+- A notebook kernel or shell can set `DEEPMEDCHEM_ON_PREM_URL` once for keyless Python and CLI access to its own CHEESE installation.
+
+## 0.4.0b7+onprem1 — 2026-11-19 (offline V2 pilot build; not for PyPI)
+
+- Add `Client(api_url=..., on_prem=True)` / `AsyncClient(..., on_prem=True)`: talk only to the
+  given site, read no profile, saved, environment or provider credentials, and apply no guest
+  restrictions. An explicit `api_key` is still sent.
+- On-prem `search_many` sends one synchronous search per query (`max_concurrency`, default 1,
+  at most 8), keeping query IDs, order and per-query errors (`run_id=None`). `state_file`,
+  `poll_interval` and `resume_search_many` raise `UnsupportedOnPremError`
+  (`code="unsupported_on_prem"`).
+
 ## 0.4.0b7 — 2026-11-03
 
 - Allow structural catalogue sampling through the sync/async sample helpers and CLI; the server checks each release's capabilities. Synthon sampling with structural constraints remains unsupported.
