@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.4.0b8 — 2026-12-08
+
+First PyPI release since 0.4.0b7. It also contains the on-prem builds 0.4.0b7+onprem1 to
++onprem3 listed below.
+
+- A search is sent once: a POST that may still be running on the service is no longer
+  re-sent after a read timeout, a dropped connection or a 504. 429 and 503 are still retried.
+- Add `Selection.require_similarity(metric, reference=..., gt=/gte=/lt=/lte=)`: similarity
+  bounds every returned molecule must pass, while `maximize_similarity` keeps the ranking.
+- Substructure searches default to automatic database routing.
+- On-prem CHEESE: one site URL discovers the installed libraries and routes each search.
+- Otava orders and quotes go to the new address.
 - An automatic search that selects no database now says why and what to pass, instead of
   "No database supports this request.": for example that one catalogue was left out because
   catalogues were not requested, and that `include_catalogues=True` or a named `database`
