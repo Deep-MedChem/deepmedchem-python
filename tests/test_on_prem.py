@@ -1,4 +1,4 @@
-"""on_prem=True: an explicit site, no saved credentials or guest rules, local search_many."""
+"""on_prem=True: an explicit site, no saved credentials or API key, local search_many."""
 
 import asyncio
 import json
@@ -48,12 +48,12 @@ def search_site(seen, *, broken=frozenset()):
     return httpx.MockTransport(handler)
 
 
-def test_on_prem_client_uses_only_the_explicit_site_without_guest_rules():
+def test_on_prem_client_uses_only_the_explicit_site_without_an_api_key():
     seen = []
     with Client(api_url=SITE, on_prem=True, transport=search_site(seen)) as client:
         assert client.is_on_prem and not client.is_guest
         client.catalog()
-        # Account-only routes, which guest clients refuse locally, are sent.
+        # No key is required: account routes are sent keyless to the site.
         assert client.usage().unlimited
         client._request("GET", "/api/v2/runs/r1")
     assert seen == [
@@ -77,6 +77,7 @@ def test_on_prem_client_uses_only_the_explicit_site_without_guest_rules():
     assert seen == [("/api/v2/usage", None)]
 
 
+@pytest.mark.filterwarnings("ignore:guest=True is deprecated:DeprecationWarning")
 @pytest.mark.parametrize("client_class", [Client, AsyncClient])
 @pytest.mark.parametrize(
     "options",
