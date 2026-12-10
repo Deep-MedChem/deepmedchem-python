@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import time
+import warnings
 from collections.abc import AsyncIterator, Iterator
 from copy import deepcopy
 from threading import Lock
@@ -257,37 +258,34 @@ def _credentials(
     return resolve_api_key(api_key, credential_provider, profile=profile) or None
 
 
-_GUEST_ROUTES = {
-    ("GET", "/api/v2/catalog"),
-    ("POST", "/api/v2/search"),
-    ("POST", "/api/v2/search_cheese"),
-    ("POST", "/api/v2/sample"),
-}
+SIGNUP_URL = "https://cheese.deepmedchem.com/"
 
 
-def _check_guest_access(is_guest: bool, method: str, path: str) -> None:
-    if is_guest and (method, path) not in _GUEST_ROUTES:
+def _warn_guest_deprecated(guest: bool) -> None:
+    if guest:
+        warnings.warn(
+            "guest=True is deprecated: the hosted DeepMedChem API no longer has a guest tier, "
+            "so a client without an API key cannot send requests. Create a free account at "
+            f"{SIGNUP_URL}, then run `dmc login` or set DEEPMEDCHEM_API_KEY.",
+            DeprecationWarning,
+            stacklevel=3,
+        )
+
+
+def _require_credentials(has_token: bool, is_on_prem: bool) -> None:
+    """Fail before sending a keyless request to the hosted API, which would answer 401."""
+
+    if not has_token and not is_on_prem:
         raise DeepMedChemError(
-            "This operation requires an API key. Guest access supports catalog, "
-            "unfiltered single-database similarity search and sampling. "
-            "Run `dmc login` or set DEEPMEDCHEM_API_KEY, then create a new client "
-            "without guest=True.",
+            "The DeepMedChem API requires an API key. Create a free account at "
+            f"{SIGNUP_URL}, then run `dmc login` or set DEEPMEDCHEM_API_KEY "
+            "(or pass api_key=...).",
             code="missing_api_key",
         )
 
 
 def _should_retry(response: httpx.Response) -> bool:
-    if response.status_code not in {429, 503, 504}:
-        return False
-    # An exhausted hourly/daily guest budget cannot recover during our short retries.
-    if response.status_code == 429:
-        try:
-            error = response.json().get("error", {})
-            if isinstance(error, dict) and error.get("code") == "guest_limit":
-                return False
-        except (ValueError, AttributeError):
-            pass
-    return True
+    return response.status_code in {429, 503, 504}
 
 
 # Errors raised before the request reached the service: re-sending cannot repeat work.
@@ -565,14 +563,18 @@ class _SyncRuns:
 
 
 class Client:
-    """Synchronous API client. With no key, use the server's limited guest tier.
+    """Synchronous API client.
 
-    Set ``guest=True`` to skip saved/environment credentials. Account-only operations
-    require a configured key. ``is_guest`` reports the resolved authentication mode.
+    The hosted API requires an API key: pass ``api_key``, run ``dmc login`` or set
+    ``DEEPMEDCHEM_API_KEY`` (a free account at https://cheese.deepmedchem.com/ provides
+    one). Without a key, the first request raises ``DeepMedChemError`` with
+    ``code="missing_api_key"`` and nothing is sent. ``guest=True`` is deprecated: it emits a
+    ``DeprecationWarning`` and leaves the client without credentials. ``is_guest`` is always
+    ``False`` and kept only for backward compatibility.
 
     Pass a private site as ``api_url`` or set ``DEEPMEDCHEM_ON_PREM_URL``.
     On-prem clients talk only to the configured site: no profile, saved,
-    environment or provider credentials are read, guest restrictions do not apply, and
+    environment or provider credentials are read, no API key is required, and
     :meth:`search_many` sends one synchronous search per query instead of a durable run.
     An explicit ``api_key`` is still sent if the site requires one.
     """
@@ -593,6 +595,7 @@ class Client:
         retry_backoff: float = 0.25,
         on_prem: bool = False,
     ) -> None:
+        _warn_guest_deprecated(guest)
         if max_retries < 0:
             raise ValueError("max_retries must be non-negative")
         if retry_backoff < 0:
@@ -607,7 +610,9 @@ class Client:
         )
         self._site_libraries: _SiteLibraries | None = None
         self._discovery_lock = Lock()
-        self.is_guest = token is None and not self.is_on_prem
+        self._has_token = token is not None
+        # Kept for backward compatibility; the hosted API has no guest tier any more.
+        self.is_guest = False
         client_version = application_version or __version__
         self._client = httpx.Client(
             base_url=configured_url.rstrip("/"),
@@ -647,7 +652,7 @@ class Client:
     ) -> tuple[Any, httpx.Response]:
         """Send one request with retries; return the decoded JSON and the final response."""
 
-        _check_guest_access(self.is_guest, method, path)
+        _require_credentials(self._has_token, self.is_on_prem)
         legacy = None
         if self.is_on_prem and method == "POST" and path.startswith("/api/v2/"):
             body = kwargs.get("json")
@@ -1243,7 +1248,7 @@ class _AsyncRuns:
 
 
 class AsyncClient:
-    """Async counterpart of :class:`Client`, including guest access and ``on_prem=True``."""
+    """Async counterpart of :class:`Client`, including ``on_prem=True``."""
 
     def __init__(
         self,
@@ -1261,6 +1266,7 @@ class AsyncClient:
         retry_backoff: float = 0.25,
         on_prem: bool = False,
     ) -> None:
+        _warn_guest_deprecated(guest)
         if max_retries < 0:
             raise ValueError("max_retries must be non-negative")
         if retry_backoff < 0:
@@ -1275,7 +1281,9 @@ class AsyncClient:
         )
         self._site_libraries: _SiteLibraries | None = None
         self._discovery_lock: asyncio.Lock | None = None
-        self.is_guest = token is None and not self.is_on_prem
+        self._has_token = token is not None
+        # Kept for backward compatibility; the hosted API has no guest tier any more.
+        self.is_guest = False
         client_version = application_version or __version__
         self._client = httpx.AsyncClient(
             base_url=configured_url.rstrip("/"),
@@ -1314,7 +1322,7 @@ class AsyncClient:
     ) -> tuple[Any, httpx.Response]:
         """Send one request with retries; return the decoded JSON and the final response."""
 
-        _check_guest_access(self.is_guest, method, path)
+        _require_credentials(self._has_token, self.is_on_prem)
         legacy = None
         if self.is_on_prem and method == "POST" and path.startswith("/api/v2/"):
             body = kwargs.get("json")

@@ -321,7 +321,9 @@ def _print_result_table(result: SearchResult, *, library: dict[str, Any] | None 
 
 def _add_connection_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
-        "--guest", action="store_true", help="Use guest access, ignoring saved keys"
+        # Deprecated: the hosted API has no guest tier. Accepted so old scripts get the
+        # missing-key error instead of an argparse error.
+        "--guest", action="store_true", help=argparse.SUPPRESS
     )
     parser.add_argument("--profile", help="Named profile (default: active profile)")
     parser.add_argument(
@@ -763,6 +765,12 @@ def _open_client(args) -> Client:
                 "--guest or --api-url"
             )
         return Client(on_prem=True, api_url=args.on_prem)
+    if getattr(args, "guest", False):
+        print(
+            "warning: --guest is deprecated; the hosted API now requires an API key. "
+            "Create a free account at https://cheese.deepmedchem.com/ and run `dmc login`.",
+            file=sys.stderr,
+        )
     if args.api_url and not args.profile and not args.guest:
         return Client(api_url=args.api_url)
     config = load_config()
@@ -914,10 +922,6 @@ def _check_output(args) -> None:
 
 
 def _emit_result(args, result: SearchResult, client: Client | None = None) -> int:
-    if result.mode == "guest" and not args.json:
-        print("Guest access. Sign in with `dmc login` for account features.", file=sys.stderr)
-        for warning in result.warnings:
-            print(f"warning: {warning.message or warning.code}", file=sys.stderr)
     library = None
     if not args.json and client is not None:
         library = (

@@ -1,12 +1,10 @@
 # `dmc` command reference
 
-Without configured credentials, catalog, unfiltered single-database similarity and sampling
-use guest access where the server enables it (production and dev APIs). Python `guest=True`
-and CLI `--guest` ignore stored/environment keys. Exact substructure, filters, automatic
-routing, selections, batches and optimization still need an account. Guest results retain
-`mode="guest"` and server warnings; the default server cap is 20 results. `guest_limit`
-errors preserve `details.retry_after` / `details.login_url` and are not retried automatically.
-An invalid configured key is never downgraded to guest.
+The hosted API requires an API key (the guest tier was removed on 2026-12-10). Without a
+key, the first request raises `DeepMedChemError` with `code="missing_api_key"` before
+anything is sent; create a free account at https://cheese.deepmedchem.com/ and run
+`dmc login` or set `DEEPMEDCHEM_API_KEY`. Python `guest=True` and CLI `--guest` are
+deprecated and lead to the same error. On-prem sites (`on_prem=True`, `--on-prem`) need no key.
 
 The `dmc` command is installed with `pip install deepmedchem` and is also available as
 `deepmedchem`. Run `dmc <command> --help` for the authoritative flags of the installed version.

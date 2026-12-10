@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 0.4.0b9 — 2026-12-10
+
+- The hosted API no longer has a guest tier (removed on the server on 2026-12-10), so the
+  SDK is keyed-only for it. A hosted client without an API key raises `DeepMedChemError`
+  with `code="missing_api_key"` on its first request, before anything is sent, and points to
+  https://cheese.deepmedchem.com/ for a free account.
+- `guest=True` (clients and module-level functions) and CLI `--guest` are deprecated: they emit
+  a `DeprecationWarning` (the CLI prints a warning) and leave the client without credentials,
+  which ends in the same `missing_api_key` error. `--guest` is hidden from `--help`.
+  `is_guest` is kept and is always `False`.
+- Removed the guest route allowlist and the `guest_limit` no-retry case; a 429 is retried
+  like any other rate limit. On-prem clients are unchanged and need no key.
+
 ## 0.4.0b8 — 2026-12-08
 
 First PyPI release since 0.4.0b7. It also contains the on-prem builds 0.4.0b7+onprem1 to

@@ -100,46 +100,18 @@ Automatic database selection uses the site's V2 planner. If the optional legacy
 service is unavailable, the catalogue includes `legacy_catalog_error` and the
 available V2 libraries.
 
-## Hosted search without an account
+## Hosted API requires an API key
 
-When no API key is configured, the SDK uses guest access for catalog, unfiltered
-single-database similarity search (Morgan, shape or ESP), and sampling. Pass `guest=True`
-to ignore saved/environment credentials explicitly; it cannot be combined with an explicit
-`api_key` or `credential_provider`.
+Every request to the hosted API (`api.deepmedchem.com`, and `api-dev.deepmedchem.com` for the
+`dev` profile) needs an API key. The guest tier was removed on 2026-12-10. Create a free
+account at https://cheese.deepmedchem.com/, then run `dmc login` or set `DEEPMEDCHEM_API_KEY`.
 
-```python
-import deepmedchem as dmc
-
-# Use the production API without signing in.
-result = dmc.search(
-    "CC(=O)Oc1ccccc1C(=O)O",
-    database="enamine",
-    guest=True,
-)
-print(result.mode)       # "guest"
-print(result.warnings)   # server limit/field warnings, if any
-result.to_csv("guest_search.csv")
-```
-
-`Client(guest=True)`, `AsyncClient(guest=True)` and `dmc.aio.search(..., guest=True)`
-work the same way. `client.is_guest` reports whether the client has no credentials.
-The server enforces the guest policy: by default at most 20 results, no synthon/property
-acquisition, and per-IP/shared request budgets. Larger requests are clamped with warnings;
-`guest_limit` errors retain the server's `details` (including `retry_after` and `login_url`)
-and are returned immediately without automatic retries. Invalid keys remain authentication
-errors; the SDK never retries them anonymously.
-
-```bash
-dmc search "CCO" -d enamine --guest -n 20
-dmc sample -d enamine --guest -n 20
-dmc databases --guest
-```
-
-Exact substructure search, filtered/conditioned similarity, automatic multi-database
-routing, selections, batches and optimization require an account. Guest clients fail
-locally for these operations; sign in and create a client without `guest=True`.
-Guest access is available on the production and development APIs. Other deployments must
-enable guest access explicitly; installing this SDK alone does not enable it on a server.
+Without a key, a client can still be constructed, but its first request raises
+`DeepMedChemError` with `code="missing_api_key"` and nothing is sent. `guest=True` (and the
+CLI's `--guest`) still works as an argument, so older code does not fail with a `TypeError`.
+It emits a `DeprecationWarning`, ignores saved and environment keys, and so ends in the
+same `missing_api_key` error. `client.is_guest` is always `False`. On-prem clients
+(`on_prem=True` or `DEEPMEDCHEM_ON_PREM_URL`) are unchanged and need no key.
 
 ## Command line
 
@@ -1108,7 +1080,7 @@ dmc optimize run amino-acid-qed -d enamine --query-file query.json --objectives 
 
 The query format is `structure-query/1`. Synthon sampling does not support structural
 constraints; catalogue sampling can use them through a selection. These features require
-a compatible server and remain subject to the account/guest capabilities it advertises.
+a compatible server and remain subject to the account capabilities it advertises.
 
 Automatic database selection also applies to `Client.search_substructure`,
 `AsyncClient.search_substructure`, `dmc.substructure`, and `dmc substructure`
