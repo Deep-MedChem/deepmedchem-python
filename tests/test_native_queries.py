@@ -83,7 +83,7 @@ def test_substructure_filters_keep_strict_bounds_and_compose():
     payload = _substructure_query(
         native_query(),
         "smarts",
-        where=["mw<400", "mw>=100"],
+        where=["mw<400", "mw>=100", "hbd<3", "hba<5", "rotb<4", "arom<2"],
         require="F",
         exclude="Br",
         max_price=250,
@@ -93,6 +93,9 @@ def test_substructure_filters_keep_strict_bounds_and_compose():
         "max_inclusive": False,
         "min": 100,
         "min_inclusive": True,
+    }
+    assert set(payload["property_constraints"]) == {
+        "MolWt", "NumHDonors", "NumHAcceptors", "NumRotatableBonds", "NumAromaticRings",
     }
     assert payload["price"] == {"max": 250, "missing": "reject"}
     assert payload["structure_query"]["expression"]["type"] == "all"

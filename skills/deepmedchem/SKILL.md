@@ -43,11 +43,9 @@ dmc status --verify                # confirms the profile and that the API accep
 - In CI or scripts, set `DEEPMEDCHEM_API_KEY` instead of `dmc login`. Keys are created at
   https://cheese.deepmedchem.com. Never paste a key into code, logs, or chat output.
 - `dmc login --no-browser` prints only the URL for SSH/containers; `--token-stdin` accepts a key from a pipe.
-- With no configured key, catalog, unfiltered single-database similarity search and sampling
-  use guest access where enabled (production and dev). Use `guest=True` / `--guest` to ignore saved
-  keys; the server normally caps results at 20. Substructure, filters, auto routing and campaigns
-  require an account. `missing_api_key` means an account-only operation was called as a guest.
-- `guest_limit` includes retry timing and a login URL in `error.details`; do not loop on it.
+- Every hosted request needs a key; there is no guest tier (removed 2026-12-10).
+  `missing_api_key` means no key is configured: nothing was sent. `guest=True` / `--guest`
+  are deprecated and lead to the same error. On-prem sites need no key.
 
 ## Automatic search and synthesis estimates
 
@@ -57,7 +55,7 @@ are excluded. `--all` also includes orderable in-stock/enumerated catalogues; it
 admit hypothetical/research collections. `--explain` shows routing without executing search.
 Use `--profile dev` when testing against the matching development backend. Keep full SMILES
 and source provenance; do not present synthesis estimates as delivery guarantees. Auto search
-requires an account; for guest similarity, explicitly select a database with `-d`.
+requires an account.
 
 ## Pick the operation
 
@@ -265,7 +263,7 @@ dmc optimize status [NAME] | results NAME --top 50 -o best.csv | cancel NAME | r
 | Symptom | Fix |
 | --- | --- |
 | `missing_api_key` | `dmc login`, or export `DEEPMEDCHEM_API_KEY`; check `dmc status`. |
-| HTTP 401 / 403 | Key revoked/wrong profile, or guest access disabled on this deployment; check the server error and login URL. |
+| HTTP 401 / 403 | Key missing, revoked or for the wrong profile; check the server error and run `dmc login`. |
 | HTTP 429 / `credit_limit_exceeded` | Daily credits exhausted; `dmc usage` shows the reset time. |
 | Substructure timeout | Increase `--timeout-seconds`, simplify the SMARTS, or lower `-n`. |
 | Unknown database | Copy the exact `database_id` from `dmc databases --json`. Enumerated and in-stock catalogues (Mcule, Molport, ZINC15, ENAMINE-REAL, ...) are not reachable from the SDK; do not retry them. |
