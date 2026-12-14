@@ -241,8 +241,12 @@ def test_parent_coverage_warnings_remain_visible_with_empty_results(tmp_path) ->
         ],
     )
     page = result.to_html(tmp_path / "review.html", show=False).read_text()
-    assert "Similarity uses the evaluated structures" in page
-    assert "Constraints apply to the source structures" in page
+    assert (
+        "Similarity, structure conditions and property ranges use the evaluated "
+        "(deprotected) structures" in page
+    )
+    assert "Constraints apply to the source structures" not in page
+    assert "Product IDs, prices and availability refer to the source structures sold" in page
     assert "3 source rows have no approved PG parent &lt;review&gt;" in page
 
 

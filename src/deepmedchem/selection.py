@@ -112,7 +112,12 @@ class Selection:
         return self._changed(lambda payload: payload.update(strategy={"type": "ranked"}))
 
     def calculation_mode(self, mode: Literal["original", "deprotected"]) -> Selection:
-        """Choose similarity representation; source structures and constraints stay intact."""
+        """Choose the structure each candidate is evaluated on.
+
+        ``"deprotected"``: similarity, structure conditions and property ranges judge the
+        deprotected structure; the compound returned, its ID, price and availability are
+        the protected one sold.
+        """
         return self._changed(lambda payload: payload.update(calculation_mode=mode))
 
     def sample(

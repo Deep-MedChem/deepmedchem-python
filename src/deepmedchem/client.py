@@ -763,9 +763,12 @@ class Client:
         """Rank molecules of ``database`` by similarity to ``smiles``.
 
         ``calculation_mode="deprotected"`` requires a server with approved PG
-        parent assets. Similarity retrieval and scores use the calculation
-        structures; result SMILES, product IDs, constraints, and prices retain
-        their original source meaning. Each hit includes ``calculation_smiles``.
+        parent assets. Similarity, scores, structure conditions (``require``,
+        ``exclude``) and property ranges (``where``) judge the evaluated,
+        deprotected structure: requiring a free amine can return a Boc-protected
+        compound whose deprotected form has one. Result SMILES, product IDs, prices
+        and availability are those of the compound sold. Each hit includes
+        ``calculation_smiles``, the structure that was evaluated.
 
         ``subset`` (a name from ``deepmedchem.subsets.SUBSETS``, or ``database=
         "synple:amino-acids"``), ``where`` (``"mw<=450"``), ``require`` and ``exclude``

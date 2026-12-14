@@ -282,9 +282,9 @@ def render_html_fragment(
     calculation = result.raw.get("calculation")
     if isinstance(calculation, dict) and calculation.get("mode") == "deprotected":
         notice += (
-            '<p class="notice">Similarity uses the evaluated structures. '
-            "Product IDs and prices refer to the source structures. "
-            "Constraints apply to the source structures.</p>"
+            '<p class="notice">Similarity, structure conditions and property ranges use '
+            "the evaluated (deprotected) structures. Product IDs, prices and availability "
+            "refer to the source structures sold.</p>"
         )
         notice += "".join(
             f'<p class="notice">{_text(warning.message)}</p>'
